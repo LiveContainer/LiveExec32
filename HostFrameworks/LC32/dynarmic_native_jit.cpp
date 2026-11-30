@@ -1346,8 +1346,18 @@ u32 GuestBsdthreadTerminate(
             threadPort, currentPort);
     }
     if (MACH_PORT_VALID(currentPort)) {
-        (void)mach_port_destroy(
-            mach_task_self(), currentPort);
+        /* Give up only this thread's receive right. Other code (the
+         * guest runtime's own thread-handle bookkeeping, or a caller that
+         * fetched a send right through thread_self_trap) can still hold
+         * outstanding send rights to this exact name. mach_port_destroy
+         * would wipe the whole IPC entry out from under them, turning
+         * their later ordinary mach_port_deallocate into a fatal
+         * KERN_INVALID_NAME (EXC_GUARD) instead of the harmless dead-name
+         * cleanup the kernel normally allows once the receive right is
+         * gone. */
+        (void)mach_port_mod_refs(
+            mach_task_self(), currentPort,
+            MACH_PORT_RIGHT_RECEIVE, -1);
     }
 
     LC32_DEBUG_FPRINTF(stderr,
